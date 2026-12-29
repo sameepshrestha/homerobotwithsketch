@@ -1,0 +1,67 @@
+# Furniture classes and size bounds (meters) used by furniture_ov.py.
+types:
+  counter:
+    role: surface
+    top: [0.80, 1.02]
+    short: [0.40, 1.30]
+    long: [0.50, 8.00]
+    prompts: [kitchen counter, counter top, kitchen island, counter]
+  table:
+    role: surface
+    top: [0.67, 0.82]
+    short: [0.60, 1.40]
+    long: [0.80, 3.00]
+    prompts: [table, kitchen table, dinning table]
+  coffee_table:
+    role: surface
+    top: [0.30, 0.67]
+    short: [0.40, 1.20]
+    long: [0.80, 1.80]
+    prompts: [cocktail table]
+  nightstand:
+    role: surface
+    top: [0.40, 0.80]
+    short: [0.25, 0.75]
+    long: [0.25, 0.80]
+    prompts: [nightstand, side table, dresser]
+  bed:
+    role: surface
+    top: [0.30, 0.85]
+    short: [0.85, 2.30]
+    long: [1.70, 2.60]
+    prompts: [bed, mattress]
+  sofa:
+    role: surface
+    top: [0.33, 0.72]
+    short: [0.40, 1.10]
+    long: [1.20, 3.50]
+    prompts: [couch, loveseat, armchair]
+  bookshelf:
+    role: surface
+    top: [0.20, 2.20]
+    short: [0.15, 0.50]
+    long: [0.30, 3.00]
+    parts: highest
+    prompts: [bookshelf, bookcase, shelf]
+  sink:
+    role: container
+    prompts: [sink, kitchen sink]
+  drawer:
+    role: front
+    prompts: [drawer]
+
+# Distractor classes to reduce false positives on background objects.
+distractors:
+  - floor
+  - chair
+  - stool
+  - bar stool
+  - fridge
+  - cabinet
+  - kitchen cabinet
+  - oven
+  - stove
+  - wall
+  - window
+  - door
+  - faucet

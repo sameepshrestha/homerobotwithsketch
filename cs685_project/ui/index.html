@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CS685 Robot Task UI</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; font-family: sans-serif; font-size: 14px; color: #222; }
+  body { display: flex; flex-direction: column; }
+  header { padding: 10px; border-bottom: 1px solid #ddd; background: #f5f5f5; }
+  form { display: flex; gap: 8px; }
+  input { flex: 1; padding: 6px 8px; font-size: 14px; }
+  button { padding: 6px 14px; font-size: 14px; cursor: pointer; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 360px; }
+  #map-wrap { position: relative; border-right: 1px solid #ddd; background: #fafafa; }
+  canvas { display: block; width: 100%; height: 100%; }
+  aside { overflow-y: auto; padding: 12px 16px; }
+  h3 { font-size: 13px; color: #555; margin: 14px 0 6px; border-top: 1px solid #eee; padding-top: 8px; }
+  .err { color: #b00; }
+  .ok { color: #1b6e22; }
+  .warn { color: #8a5a00; }
+  .mono { font-family: monospace; font-size: 12px; }
+  .running { background: #e8f1ff; font-weight: bold; }
+  ul, ol { margin: 0; padding-left: 18px; }
+</style>
+</head>
+<body>
+<header>
+  <form id="form">
+    <input id="command" autocomplete="off" placeholder="Command (e.g. put the jam jar in the top drawer)">
+    <button id="run" type="submit">Run</button>
+    <button id="stop" type="button" hidden>Stop</button>
+  </form>
+  <div id="form-error" class="err" hidden></div>
+</header>
+<main>
+  <div id="map-wrap"><canvas id="map"></canvas></div>
+  <aside>
+    <div id="status"><b>Idle</b></div>
+    <div id="goals"></div>
+    <div id="plan"></div>
+    <h3>Robot</h3>
+    <div id="robot"></div>
+    <h3>Log</h3>
+    <ul id="log" class="mono"></ul>
+  </aside>
+</main>
+
+<script>
+let meta = null, state = null;
+const img = new Image();
+img.src = '/map.png';
+img.onload = draw;
+
+function statusText(s) {
+  const r = s.run;
+  if (!r) return s.running ? ['Starting...', ''] : ['Idle', ''];
+  const t = r.translation, stage = (r.stage || {}).name;
+  if (t && t.question) {
+    const opts = t.question.options.length ? ' (' + t.question.options.join(', ') + ')' : '';
+    return ['Needs clarification: ' + t.question.text + opts, 'warn'];
+  }
+  if (stage === 'done') return ['Done: all goals confirmed.', 'ok'];
+  if (stage === 'gave_up') return ['Failed after ' + r.attempts.length + ' attempts.', 'err'];
+  if (!s.running) return [s.stopped_by_user ? 'Stopped by user.' : 'Stopped (exit ' + s.exit_code + ').', 'err'];
+  if (!t) return ['Translating command...', ''];
+  return ['Running (' + (stage || 'planning') + ')', ''];
+}
+
+function render(s) {
+  const [msg, cls] = statusText(s);
+  const stEl = document.getElementById('status');
+  stEl.className = cls;
+  stEl.textContent = msg;
+  document.getElementById('run').disabled = s.running;
+  document.getElementById('stop').hidden = !s.running;
+
+  const r = s.run, kb = r && r.kb;
+  const gDiv = document.getElementById('goals');
+  gDiv.innerHTML = '';
+  if (r && r.command) {
+    const h = document.createElement('h3');
+    h.textContent = 'Command';
+    gDiv.appendChild(h);
+    const p = document.createElement('div');
+    p.textContent = '"' + r.command + '"';
+    gDiv.appendChild(p);
+    if (r.translation && r.translation.goals) {
+      const ul = document.createElement('ul');
+      for (const [rel, item, place] of r.translation.goals) {
+        const li = document.createElement('li');
+        li.textContent = item.replace(/_/g, ' ') + ' ' + rel + ' ' + place;
+        ul.appendChild(li);
+      }
+      gDiv.appendChild(ul);
+    }
+  }
+
+  const pDiv = document.getElementById('plan');
+  pDiv.innerHTML = '';
+  if (r && r.attempts.length) {
+    const a = r.attempts[r.attempts.length - 1];
+    const h = document.createElement('h3');
+    h.textContent = 'Plan (attempt ' + r.attempts.length + ')';
+    pDiv.appendChild(h);
+    if (!a.found) {
+      pDiv.appendChild(document.createTextNode('No plan found.'));
+    } else if (!a.steps.length) {
+      pDiv.appendChild(document.createTextNode('Goals already satisfied.'));
+    } else {
+      const ol = document.createElement('ol');
+      ol.className = 'mono';
+      for (const st of a.steps) {
+        const li = document.createElement('li');
+        li.className = st.state === 'running' ? 'running' : st.state === 'failed' ? 'err' : '';
+        const secs = st.seconds != null ? ' (' + st.seconds + 's)' : '';
+        li.textContent = st.name + ' ' + st.args.join(' ') + ' [' + st.state + ']' + secs;
+        ol.appendChild(li);
+      }
+      pDiv.appendChild(ol);
+    }
+  }
+
+  const rDiv = document.getElementById('robot');
+  const lines = [];
+  if (s.pose) lines.push('Pose: (' + s.pose[0].toFixed(2) + ', ' + s.pose[1].toFixed(2) + '), yaw ' + Math.round(s.pose[2] * 180 / Math.PI) + ' deg');
+  else lines.push('Pose: waiting for TF...');
+  if (kb) {
+    lines.push('Holding: ' + (kb.holding ? kb.holding.replace(/_/g, ' ') : 'nothing'));
+    const open = kb.furniture.filter(f => f.type === 'drawer' && f.state === 'open');
+    if (open.length) lines.push('Open drawers: ' + open.map(f => f.id).join(', '));
+  }
+  rDiv.textContent = '';
+  for (const line of lines) {
+    const d = document.createElement('div');
+    d.textContent = line;
+    rDiv.appendChild(d);
+  }
+
+  const logUl = document.getElementById('log');
+  logUl.innerHTML = '';
+  for (const l of s.log.slice(-10)) {
+    const li = document.createElement('li');
+    li.className = l.level >= 40 ? 'err' : l.level >= 30 ? 'warn' : '';
+    li.textContent = l.msg;
+    logUl.appendChild(li);
+  }
+}
+
+function draw() {
+  const c = document.getElementById('map'), wrap = document.getElementById('map-wrap');
+  if (!meta || !img.complete) return;
+  const cw = wrap.clientWidth, ch = wrap.clientHeight;
+  c.width = cw;
+  c.height = ch;
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, cw, ch);
+  const pad = 16;
+  const sc = Math.min((cw - 2 * pad) / meta.width, (ch - 2 * pad) / meta.height);
+  const ox = (cw - meta.width * sc) / 2, oy = (ch - meta.height * sc) / 2;
+  const X = x => ox + (x - meta.x0) / meta.resolution * sc;
+  const Y = y => oy + (meta.height - (y - meta.y0) / meta.resolution) * sc;
+  const M = m => m / meta.resolution * sc;
+  g.imageSmoothingEnabled = false;
+  g.drawImage(img, ox, oy, meta.width * sc, meta.height * sc);
+
+  const s = state, r = s && s.run, kb = r && r.kb;
+  if (kb) {
+    const goals = (r.translation && r.translation.goals) || [];
+    const goalPlaces = new Set(goals.map(x => x[2]));
+    const goalItems = new Set(goals.map(x => x[1]));
+    g.font = '11px sans-serif';
+    g.textAlign = 'center';
+    for (const f of kb.furniture) {
+      const dx = (f.state === 'open' && f.pull && f.open_distance) ? f.pull[0] * f.open_distance : 0;
+      const dy = (f.state === 'open' && f.pull && f.open_distance) ? f.pull[1] * f.open_distance : 0;
+      g.beginPath();
+      f.footprint.forEach(([x, y], k) => k ? g.lineTo(X(x + dx), Y(y + dy)) : g.moveTo(X(x + dx), Y(y + dy)));
+      g.closePath();
+      const hot = goalPlaces.has(f.id);
+      g.fillStyle = hot ? 'rgba(30,110,230,0.16)' : 'rgba(0,0,0,0.06)';
+      g.fill();
+      g.strokeStyle = hot ? '#1e6ee6' : '#888';
+      g.lineWidth = hot ? 2 : 1;
+      g.stroke();
+      const cx = f.footprint.reduce((a, p) => a + p[0], 0) / f.footprint.length + dx;
+      const cy = f.footprint.reduce((a, p) => a + p[1], 0) / f.footprint.length + dy;
+      g.fillStyle = hot ? '#1e6ee6' : '#555';
+      g.fillText(f.id, X(cx), Y(cy));
+    }
+    if (s.path && s.path.length > 1) {
+      g.beginPath();
+      s.path.forEach(([x, y], k) => k ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)));
+      g.strokeStyle = '#1e6ee6';
+      g.lineWidth = 2;
+      g.stroke();
+    }
+    g.textAlign = 'left';
+    for (const it of kb.items) {
+      if (it.status !== 'seen' || !it.position || it.id === kb.holding) continue;
+      const hot = goalItems.has(it.id);
+      g.beginPath();
+      g.arc(X(it.position[0]), Y(it.position[1]), 4.5, 0, 2 * Math.PI);
+      g.fillStyle = hot ? '#1e6ee6' : '#222';
+      g.fill();
+      g.fillText(it.id.replace(/_/g, ' '), X(it.position[0]) + 7, Y(it.position[1]) + 3);
+    }
+  }
+  if (s && s.pose) {
+    const [x, y, yaw] = s.pose, rad = Math.max(7, M(0.17));
+    g.beginPath();
+    g.arc(X(x), Y(y), rad, 0, 2 * Math.PI);
+    g.fillStyle = '#222';
+    g.fill();
+    g.beginPath();
+    g.moveTo(X(x), Y(y));
+    g.lineTo(X(x) + Math.cos(yaw) * rad * 1.6, Y(y) - Math.sin(yaw) * rad * 1.6);
+    g.strokeStyle = '#222';
+    g.lineWidth = 2.5;
+    g.stroke();
+  }
+}
+
+document.getElementById('form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const cmd = document.getElementById('command').value;
+  const res = await fetch('/api/run', { method: 'POST', body: JSON.stringify({ command: cmd }) });
+  const body = await res.json();
+  const errEl = document.getElementById('form-error');
+  errEl.hidden = !body.error;
+  errEl.textContent = body.error || '';
+  poll();
+});
+document.getElementById('stop').addEventListener('click', () => fetch('/api/stop', { method: 'POST', body: '{}' }));
+window.addEventListener('resize', draw);
+
+async function poll() {
+  try {
+    state = await (await fetch('/api/state')).json();
+    render(state);
+    draw();
+  } catch (err) {
+    document.getElementById('status').textContent = 'Lost connection to task_ui';
+  }
+}
+
+(async () => {
+  meta = await (await fetch('/api/map')).json();
+  draw();
+  poll();
+  setInterval(poll, 500);
+})();
+</script>
+</body>
+</html>

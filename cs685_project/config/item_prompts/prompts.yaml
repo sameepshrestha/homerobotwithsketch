@@ -1,0 +1,69 @@
+prompts:
+- item: jam_jar
+  image: jam_jar_1.png
+  box: [14, 148, 42, 179]
+- item: jam_jar
+  image: jam_jar_2.png
+  box: [147, 160, 175, 190]
+- item: milk_carton
+  image: milk_carton_1.png
+  box: [106, 100, 124, 158]
+- item: milk_carton
+  image: milk_carton_2.png
+  box: [106, 73, 124, 134]
+- item: water_bottle
+  image: water_bottle_1.png
+  box: [0, 196, 33, 269]
+- item: water_bottle
+  image: water_bottle_2.png
+  box: [138, 163, 170, 231]
+
+# Top-down views for the gripper camera (over sinks or open drawers)
+- item: jam_jar
+  view: above
+  image: jam_jar_above_1.png
+  box: [221, 159, 260, 202]
+- item: milk_carton
+  view: above
+  image: milk_carton_above_1.png
+  box: [224, 120, 257, 194]
+- item: milk_carton
+  view: above
+  image: milk_carton_above_2.png
+  box: [222, 91, 260, 150]
+- item: water_bottle
+  view: above
+  image: water_bottle_above_1.png
+  box: [217, 77, 265, 151]
+
+# Close-up side views for the gripper camera
+- item: jam_jar
+  view: near
+  image: jam_jar_near_1.png
+  box: [210, 148, 268, 200]
+- item: milk_carton
+  view: near
+  image: milk_carton_near_1.png
+  box: [217, 72, 265, 201]
+- item: water_bottle
+  view: near
+  image: water_bottle_near_1.png
+  box: [212, 58, 268, 214]
+
+# Lying carton views
+- item: milk_carton
+  view: lying
+  image: milk_carton_lying_near_1.png
+  box: [183, 139, 297, 188]
+- item: milk_carton
+  view: lying
+  image: milk_carton_lying_1.png
+  box: [85, 181, 154, 210]
+
+# Negative prompts (names starting with '_' are filtered out)
+- item: _gripper_finger
+  image: gripper_fingers_1.png
+  box: [166, 168, 205, 235]
+- item: _gripper_finger
+  image: gripper_fingers_1.png
+  box: [275, 169, 315, 237]
